@@ -461,12 +461,12 @@ def _page_cell(p: dict) -> str:
 
 
 def _lead_md(c: dict) -> str:
-    """④ 今週のSEO/AIO・コンテンツ評価。①〜③の数値・事実は繰り返さない。"""
+    """⑤ 今週のSEO/AIO・コンテンツ評価。①〜④の数値・事実は繰り返さない。"""
     lead = c["lead"]
     out = ["**今週の評価**\n"] + [f"- [{e['kind']}] {e['text']}" for e in lead["evaluation"]] + [""]
     out += ["**次の対応**\n"] + ([f"{n}. {a}" for n, a in enumerate(lead["actions"], 1)] or ["- 該当なし"]) + [""]
-    out.append("- 数値と観測事実は①〜③。順位の変化は前週比（1週分）で、施策の効果判定ではない。AIOの変化は各回1回ずつの観測の比較。"
-               "根拠の詳細は⑤〜⑦、全ページの評価と区分の基準はAppendix。")
+    out.append("- 数値と観測事実は①〜④。順位の変化は前週比（1週分）で、施策の効果判定ではない。AIOの変化は各回1回ずつの観測の比較。"
+               "根拠の詳細は⑥〜⑧、全ページの評価と区分の基準はAppendix。")
     return "\n".join(out) + "\n"
 
 
@@ -493,7 +493,7 @@ def _aio_top_md(c: dict) -> str:
     out.append("")
     if obs:
         out.append(f"- 前回 {obs['previous_observed']} → 今回 {obs['current_observed']} の観測（各キーワード1回）の比較。")
-    out.append("- 「判定不可」「対象外」は「なし」とは別（判定できない・推薦の判定対象ではない）。前回比較の詳細・引用ドメイン・競合・日次観測の補足は⑤。")
+    out.append("- 「判定不可」「対象外」は「なし」とは別（判定できない・推薦の判定対象ではない）。前回比較の詳細・引用ドメイン・競合・日次観測の補足は⑥。")
     return "\n".join(out) + "\n"
 
 
@@ -506,12 +506,12 @@ def _seo_top_md(c: dict, seo_notes: list[str]) -> str:
         pos = f"{r['position']:.1f}" if shown else "—（表示データなし）"
         mark = {"順位上昇": "▲ ", "順位低下": "▼ "}.get(r.get("move") if shown else None, "")
         out.append(f"| {r['market_label']} | {r.get('volume_label') or '-'} | {pos} | {mark}{r.get('delta_label') or '—'} | {r['impressions']} | {r['clicks']} |")
-    out += ["", "- ▲順位上昇／▼順位低下＝前週から2.0位以上の変化（1週分）。ページ別の分析と改善候補は⑥。", *(f"- {n}" for n in seo_notes)]
+    out += ["", "- ▲順位上昇／▼順位低下＝前週から2.0位以上の変化（1週分）。ページ別の分析と改善候補は⑦。", *(f"- {n}" for n in seo_notes)]
     return "\n".join(out) + "\n"
 
 
 def _aio_changes_md(aio: dict) -> str:
-    """⑤ 前回比較の補足（変化そのものは②にあるため繰り返さない）。"""
+    """⑥ 前回比較の補足（変化そのものは③にあるため繰り返さない）。"""
     items = [*(aio.get("change_notes") or []), *(aio.get("comparison_supplements") or [])]
     if not items:
         return ""
@@ -664,20 +664,20 @@ def render_markdown_content(vm: dict) -> str:
     parts.append("\n".join(_summary_md(su)) + "\n")
     parts.append("\n".join([f"- カードの数値: GA4 {su['metric_label']}（人）。前週比は現行の集計条件どうしの比較。流入元・推移などの詳細は⑨。",
                             *(f"- 異常値（原因未確認）: {a}" for a in su["anomaly_notes"])]) + "\n")
-    parts.append(f"## ② AIO引用状況{sec['aio']}\n")
-    parts.append(_aio_top_md(c))
-    parts.append(f"## ③ SEO検索順位{sec['seo']}\n")
-    parts.append(_seo_top_md(c, seo_notes))
-    parts.append("## ④ 今週のSEO/AIO・コンテンツ評価\n")
-    parts.append(_lead_md(c))
-    parts.append(f"## ⑤ AIO詳細・競合比較{sec['aio']}\n")
-    parts.append(_aio_md(c))
-    parts.append(f"## ⑥ SEO・コンテンツ改善候補{sec['seo']}\n")
-    parts.append(_seo_content_md(c, []))
-    parts.append("## ⑦ 実施施策と効果検証\n")
-    parts.append(_initiatives_content_md(c))
-    parts.append(f"## ⑧ 問い合わせ実績{sec['inquiries']}\n")
+    parts.append(f"## ② 問い合わせ実績{sec['inquiries']}\n")
     parts.append(_inquiry_dashboard_md(c))
+    parts.append(f"## ③ AIO引用状況{sec['aio']}\n")
+    parts.append(_aio_top_md(c))
+    parts.append(f"## ④ SEO検索順位{sec['seo']}\n")
+    parts.append(_seo_top_md(c, seo_notes))
+    parts.append("## ⑤ 今週のSEO/AIO・コンテンツ評価\n")
+    parts.append(_lead_md(c))
+    parts.append(f"## ⑥ AIO詳細・競合比較{sec['aio']}\n")
+    parts.append(_aio_md(c))
+    parts.append(f"## ⑦ SEO・コンテンツ改善候補{sec['seo']}\n")
+    parts.append(_seo_content_md(c, []))
+    parts.append("## ⑧ 実施施策と効果検証\n")
+    parts.append(_initiatives_content_md(c))
     parts.append(f"## ⑨ アクセスの詳細{sec['site_usage']}\n")
     parts.append(_site_usage_v2(su))
     if notes["site_usage"]:

@@ -872,7 +872,7 @@ def _eval_card_html(p: dict, with_points: bool) -> str:
 
 
 def _lead_html(c: dict) -> str:
-    """④ 今週のSEO/AIO・コンテンツ評価。冒頭①〜③の数値・事実は繰り返さず、評価・改善判断・次の対応だけを置く。"""
+    """⑤ 今週のSEO/AIO・コンテンツ評価。冒頭①〜④の数値・事実は繰り返さず、評価・改善判断・次の対応だけを置く。"""
     lead = c["lead"]
     html = ['<h3>今週の評価</h3><ul class="lead-eval">'
             + "".join(f'<li><span class="tag">{escape(e["kind"])}</span>{escape(e["text"])}</li>' for e in lead["evaluation"])
@@ -880,12 +880,12 @@ def _lead_html(c: dict) -> str:
     html.append('<h3>次の対応</h3><ol class="lead-actions">'
                 + "".join(f"<li>{escape(a)}</li>" for a in lead["actions"]) + "</ol>"
                 if lead["actions"] else '<h3>次の対応</h3><p class="empty">該当なし</p>')
-    html.append(_notes_html(["数値と観測事実は①〜③。順位の変化は前週比（1週分）で、施策の効果判定ではない。AIOの変化は各回1回ずつの観測の比較。"
-                             "根拠の詳細は⑤〜⑦、全ページの評価と区分の基準はAppendix。"]))
+    html.append(_notes_html(["数値と観測事実は①〜④。順位の変化は前週比（1週分）で、施策の効果判定ではない。AIOの変化は各回1回ずつの観測の比較。"
+                             "根拠の詳細は⑥〜⑧、全ページの評価と区分の基準はAppendix。"]))
     return "".join(html)
 
 
-# ── 冒頭②: AIO引用状況（コンパクトな一覧） ─────────────────────────────
+# ── 冒頭③: AIO引用状況（コンパクトな一覧） ─────────────────────────────
 
 _AIO_LOST_STYLE = "color:#b42318;font-weight:700"
 
@@ -933,10 +933,10 @@ def _aio_top_html(c: dict) -> str:
             if obs else "")
     return (_table_html(["キーワード", "AIO生成", "TCD引用", "TCD推薦", "前回からの変化"], rows, num_from=99, extra_class="content-table")
             + _notes_html([note + "「判定不可」「対象外」は「なし」とは別（判定できない・推薦の判定対象ではない）。"
-                           "前回比較の詳細・引用ドメイン・競合・日次観測の補足は⑤。"]))
+                           "前回比較の詳細・引用ドメイン・競合・日次観測の補足は⑥。"]))
 
 
-# ── 冒頭③: SEO検索順位（コンパクトな一覧） ─────────────────────────────
+# ── 冒頭④: SEO検索順位（コンパクトな一覧） ─────────────────────────────
 
 def _seo_top_html(c: dict, seo_notes: list[str]) -> str:
     rows = []
@@ -958,11 +958,11 @@ def _seo_top_html(c: dict, seo_notes: list[str]) -> str:
                      pos, chip, str(r["impressions"]), str(r["clicks"])])
     return (_table_html(["キーワード", "月間検索Vol.（参考）", "平均順位", "前週比", "Imp", "Click"], rows, num_from=2, extra_class="content-table")
             + _notes_html(["▲順位上昇／▼順位低下＝前週から2.0位以上の変化（1週分）。それ未満と参考値は無彩色。"
-                           "ページ別の分析と改善候補は⑥。", *seo_notes]))
+                           "ページ別の分析と改善候補は⑦。", *seo_notes]))
 
 
 def _aio_changes_html(aio: dict) -> str:
-    """⑤ 前回比較の補足。引用・推薦の変化そのものは②の一覧にあるため繰り返さず、日次観測の結果と、
+    """⑥ 前回比較の補足。引用・推薦の変化そのものは③の一覧にあるため繰り返さず、日次観測の結果と、
     比較できなかった項目の理由（前回・今回の値）だけを置く。"""
     items = [*(aio.get("change_notes") or []), *(aio.get("comparison_supplements") or [])]
     if not items:
@@ -1165,38 +1165,38 @@ def render_html_content(vm: dict) -> str:
 </section>
 
 <section>
-  <h2>② AIO引用状況{escape(sec['aio'])}</h2>
+  <h2>② 問い合わせ実績{escape(sec['inquiries'])}</h2>
+  {_inquiry_dashboard_html(c)}
+</section>
+
+<section>
+  <h2>③ AIO引用状況{escape(sec['aio'])}</h2>
   {_aio_top_html(c)}
 </section>
 
 <section>
-  <h2>③ SEO検索順位{escape(sec['seo'])}</h2>
+  <h2>④ SEO検索順位{escape(sec['seo'])}</h2>
   {_seo_top_html(c, seo_notes)}
 </section>
 
 <section class="executive-summary">
-  <h2>④ 今週のSEO/AIO・コンテンツ評価</h2>
+  <h2>⑤ 今週のSEO/AIO・コンテンツ評価</h2>
   {_lead_html(c)}
 </section>
 
 <section>
-  <h2>⑤ AIO詳細・競合比較{escape(sec['aio'])}</h2>
+  <h2>⑥ AIO詳細・競合比較{escape(sec['aio'])}</h2>
   {_aio_content_html(c)}
 </section>
 
 <section>
-  <h2>⑥ SEO・コンテンツ改善候補{escape(sec['seo'])}</h2>
+  <h2>⑦ SEO・コンテンツ改善候補{escape(sec['seo'])}</h2>
   {_seo_content_html(c, [])}
 </section>
 
 <section>
-  <h2>⑦ 実施施策と効果検証</h2>
+  <h2>⑧ 実施施策と効果検証</h2>
   {_initiatives_content_html(c)}
-</section>
-
-<section>
-  <h2>⑧ 問い合わせ実績{escape(sec['inquiries'])}</h2>
-  {_inquiry_dashboard_html(c)}
 </section>
 
 <section>
