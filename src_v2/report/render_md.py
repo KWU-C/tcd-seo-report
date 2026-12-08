@@ -650,6 +650,17 @@ def _appendix_pages_all_md(c: dict) -> str:
     return "\n".join(out) + "\n"
 
 
+def _weekly_actions_md(wa: dict) -> str:
+    if wa["status"] != "entered":
+        return f"- {wa['message']}\n"
+    out = []
+    for it in wa["items"]:
+        head = f"【{it['kind']}】" if it.get("kind") else ""
+        tail = "".join(f"（{x}）" for x in (it.get("owner"), it.get("note")) if x)
+        out.append(f"- {head}{it['text']}{tail}")
+    return "\n".join(out) + "\n"
+
+
 def render_markdown_content(vm: dict) -> str:
     header = vm["header"]
     periods = header["periods"]
@@ -660,6 +671,8 @@ def render_markdown_content(vm: dict) -> str:
              f"{periods['header_note']} ／ データ品質: {header['data_quality_label']} ／ 継続週数: {header.get('weeks_available', '-')}週\n"]
     seo_notes = [n.replace("改善・悪化の判定", "順位上昇・低下の判定") for n in vm["priority_markets"]["seo_notes"] + notes["seo"]]
     su = vm["site_usage"]
+    parts.append("## 今週の実行・判断事項\n")
+    parts.append(_weekly_actions_md(c["weekly_actions"]))
     parts.append(f"## ① サイト全体のアクセス状況{sec['site_usage']}\n")
     parts.append("\n".join(_summary_md(su)) + "\n")
     parts.append("\n".join([f"- カードの数値: GA4 {su['metric_label']}（人）。前週比は現行の集計条件どうしの比較。流入元・推移などの詳細は⑨。",

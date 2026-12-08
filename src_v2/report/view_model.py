@@ -1104,11 +1104,32 @@ def _data_quality_extra_lines(periods: dict, inquiries: dict) -> list[str]:
     return lines
 
 
+WEEKLY_ACTIONS_SOURCE = "config_v2/weekly_actions.yaml"
+
+
+def _build_weekly_actions(weekly_actions_cfg: list[dict], cur_end: str) -> dict:
+    """冒頭「今週の実行・判断事項」。人が記入した項目だけを出す（最大3件。推測で作らない）。
+
+    status: entered（記入あり）／none（items: [] ＝該当なしと記入）／missing（その週の記入が無い）
+    """
+    week = next((w for w in weekly_actions_cfg if w.get("week_end") == cur_end), None)
+    if week is None:
+        return {"status": "missing", "items": [],
+                "message": f"未入力（{WEEKLY_ACTIONS_SOURCE} に今週〈末日 {_md(cur_end)}〉の記入がありません。自動では作成しません）"}
+    items = [{"kind": it.get("kind"), "text": str(it["text"]).strip(), "owner": it.get("owner"), "note": it.get("note")}
+             for it in week.get("items") or []]
+    if not items:
+        return {"status": "none", "items": [], "message": "今週の実行・判断事項：なし（記入者が「該当なし」と記入）"}
+    return {"status": "entered", "items": items, "message": None}
+
+
 def build_view_model(analysis: dict, thresholds_cfg: dict | None = None, notes_cfg: list[dict] | None = None,
-                     inquiries_cfg: list[dict] | None = None) -> dict:
+                     inquiries_cfg: list[dict] | None = None,
+                     weekly_actions_cfg: list[dict] | None = None) -> dict:
     thresholds_cfg = thresholds_cfg or config_loader.load_thresholds()
     notes_cfg = config_loader.load_report_notes() if notes_cfg is None else notes_cfg
     inquiries_cfg = config_loader.load_inquiries() if inquiries_cfg is None else inquiries_cfg
+    weekly_actions_cfg = config_loader.load_weekly_actions() if weekly_actions_cfg is None else weekly_actions_cfg
     display_cfg = thresholds_cfg["display"]
 
     findings = analysis["findings"]
@@ -1228,6 +1249,8 @@ def build_view_model(analysis: dict, thresholds_cfg: dict | None = None, notes_c
             "status_rules": content_eval.STATUS_RULES,
             "initiatives": initiative_summary,
             "inquiry_dashboard": inquiry_dashboard,
+            "weekly_actions": _build_weekly_actions(
+                weekly_actions_cfg, analysis["period"].get("report_week_end") or analysis["period"]["cur_end"]),
         }
 
     return {
