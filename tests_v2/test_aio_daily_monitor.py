@@ -426,3 +426,68 @@ def test_run_summary_reports_undeterminable_rates():
     text = monitor.build_run_summary(results, __import__("datetime").datetime(2026, 10, 20, 9, 30))
     assert "TCD recommended: 1 (undeterminable: 1/2 = 50%)" in text
     assert "TCD cited: 0 (undeterminable: 0/2 = 0%)" in text
+
+
+# ── 取得失敗は欠測（2026-12-07 名前解決エラー対応）──────────────────────────
+
+
+def _install_failing_serpapi(monkeypatch, message):
+    class FailingSearch:
+        def __init__(self, params):
+            self.params = params
+
+        def get_dict(self):
+            raise ConnectionError(message)
+
+    monkeypatch.setitem(sys.modules, "serpapi", types.SimpleNamespace(GoogleSearch=FailingSearch))
+
+
+def test_fetch_error_is_missing_not_absent_and_hides_api_key(monkeypatch):
+    _install_failing_serpapi(monkeypatch, "Max retries exceeded with url: /search?engine=google&q=x&api_key=deadbeef123&output=json (Failed to resolve 'serpapi.com')")
+    r = monitor.fetch_aio_for_query("ブランディング 会社 東京", "2026-12-07", SERPAPI_CFG, "deadbeef123", ALIASES, RULES)
+    assert r["status"] == "FETCH_ERROR"
+    assert r["aio_exists"] is None  # False（AIOなし）とは区別する
+    assert (r["tcd_cited"], r["tcd_recommended"], r["recommendation_status"]) == (None, None, None)
+    assert "deadbeef123" not in r["error"] and "api_key=***" in r["error"]
+    assert r["fetched_at"]
+
+
+def test_successful_fetch_records_fetch_time(monkeypatch):
+    _install_fake_serpapi(monkeypatch, {})
+    r = monitor.fetch_aio_for_query("ブランディング 会社 東京", "2026-12-07", SERPAPI_CFG, "k", ALIASES, RULES)
+    assert r["status"] == "OK_NO_AIO" and r["fetched_at"].startswith("20")
+
+
+def _error(query="ブランディング 会社 東京", date="2026-10-21"):
+    r = monitor._empty_result(query, date, "FETCH_ERROR", "Failed to resolve")
+    r.update(monitor.evaluate_observation(query, "FETCH_ERROR", None, None, [], [], [], RULES))
+    return r
+
+
+def test_csv_marks_fetch_error_as_missing_and_next_day_compares_with_last_success(tmp_path):
+    monitor.update_looker_csvs([_result(date="2026-10-20")], tmp_path, "2026-10-20")
+    monitor.update_looker_csvs([_error(date="2026-10-21")], tmp_path, "2026-10-21")
+    monitor.update_looker_csvs([_result(date="2026-10-22")], tmp_path, "2026-10-22")
+    df = pd.read_csv(tmp_path / monitor.AIO_DAILY_CSV_NAME, dtype=str).set_index("date")
+    miss = df.loc["2026-10-21"]
+    assert miss["observation_type"] == "missing"
+    assert pd.isna(miss["aio_exists"]) and pd.isna(miss["tcd_recommended"]) and pd.isna(miss["aio_text_changed"])
+    # 欠測の日を挟んでも、前回の取得済みの本文と比べる（失敗の翌日を「変更」にしない）
+    assert df.loc["2026-10-22"]["observation_type"] == "unchanged"
+
+
+def test_rerun_failure_does_not_overwrite_successful_observation(tmp_path):
+    path = tmp_path / "2026-12-07.json"
+    ok_a, ok_b = _result("ブランディング 会社 東京", date="2026-12-07"), _result("ブランディング 会社", date="2026-12-07")
+    path.write_text(json.dumps([ok_a, ok_b], ensure_ascii=False), encoding="utf-8")
+    merged = monitor.merge_with_existing([_error("ブランディング 会社 東京", "2026-12-07")], path)
+    by_q = {r["query"]: r for r in merged}
+    assert by_q["ブランディング 会社 東京"]["status"] == "OK_WITH_AIO"
+    assert by_q["ブランディング 会社"]["status"] == "OK_WITH_AIO"  # 今回取得していないクエリも残す
+
+
+def test_rerun_success_replaces_failed_observation(tmp_path):
+    path = tmp_path / "2026-12-07.json"
+    path.write_text(json.dumps([_error("ブランディング 会社 東京", "2026-12-07")], ensure_ascii=False), encoding="utf-8")
+    merged = monitor.merge_with_existing([_result("ブランディング 会社 東京", date="2026-12-07")], path)
+    assert [r["status"] for r in merged] == ["OK_WITH_AIO"]

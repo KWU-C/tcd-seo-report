@@ -458,6 +458,25 @@ def competitor_domains(cited_domains: list[str], tcd_domain: str = TCD_DOMAIN_DE
     return [d for d in cited_domains if not is_tcd_source(d, tcd_domain) and not is_google_domain(d)]
 
 
+OK_STATUSES = ("OK_WITH_AIO", "OK_NO_AIO")
+
+
+def is_ok_status(status: str | None) -> bool:
+    """取得できた観測か。取得失敗（FETCH_ERROR・API_KEY_MISSING）は欠測で、「AIOなし」「推薦なし」とは扱わない。"""
+    return status in OK_STATUSES
+
+
+def redact_secrets(text: str | None) -> str | None:
+    """エラーメッセージに含まれるリクエストURLから api_key の値を伏せる（日次JSONに鍵を残さない）。"""
+    if not text:
+        return text
+    return re.sub(r"(api_key=)[^&\s'\")]+", r"\1***", text)
+
+
+def _now_iso() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
 def _empty_result(query: str, observed_at: str, status: str, error: str | None) -> dict:
     return {
         "observed_at": observed_at,
@@ -479,6 +498,7 @@ def _empty_result(query: str, observed_at: str, status: str, error: str | None) 
         "cited_sources": [],
         "competitor_domains": [],
         "error": error,
+        "fetched_at": _now_iso(),
     }
 
 
@@ -532,14 +552,37 @@ def fetch_aio_for_query(
             result["competitor_domains"] = competitor_domains(cited_domains, rules.get("tcd_domain", TCD_DOMAIN_DEFAULT))
 
     except Exception as e:
+        # 取得失敗は欠測。AIOの有無も分からないため aio_exists は None にする（False=AIOなし とは区別する）
         result["status"] = "FETCH_ERROR"
-        result["error"] = str(e)
+        result["aio_exists"] = None
+        result["error"] = redact_secrets(str(e))
 
     result.update(evaluate_observation(
         query, result["status"], result["aio_exists"], result["aio_text"],
         result["cited_urls"], result["cited_domains"], result["cited_sources"], rules,
     ))
+    result["fetched_at"] = _now_iso()
     return result
+
+
+def merge_with_existing(results: list[dict], path: Path) -> list[dict]:
+    """同じ日の再実行で、取得できていた観測を取得失敗で上書きしない。
+    既存ファイルの観測を基準に、今回の結果で置き換える（今回が失敗で既存が取得済みなら既存を残す）。
+    今回取得していないクエリの既存観測も残す（一部のクエリだけ再取得したとき）。"""
+    if not path.exists():
+        return results
+    try:
+        existing = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return results
+    merged = {r["query"]: r for r in existing if isinstance(r, dict) and "query" in r}
+    for r in results:
+        old = merged.get(r["query"])
+        if old is not None and is_ok_status(old.get("status")) and not is_ok_status(r.get("status")):
+            continue
+        merged[r["query"]] = r
+    order = [r["query"] for r in results] + [q for q in merged if q not in {r["query"] for r in results}]
+    return [merged[q] for q in order]
 
 
 def save_daily_json(results: list[dict], daily_json_dir: Path, observed_at: str) -> Path:
@@ -557,6 +600,9 @@ def get_previous_hashes(csv_path: Path, before_date: str) -> dict[str, str]:
     if df.empty:
         return {}
     df = df[df["date"] < before_date]
+    if "status" in df.columns:
+        # 取得失敗の日は本文が無いだけなので、比較の基準にしない
+        df = df[df["status"].fillna("").isin(OK_STATUSES)]
     if df.empty:
         return {}
     latest = df.sort_values("date").groupby("query").tail(1)
@@ -576,7 +622,10 @@ def build_daily_rows(results: list[dict], previous_hashes: dict[str, str]) -> li
         previous_hash_exists = r["query"] in previous_hashes
         prev_hash = previous_hashes.get(r["query"], "")
 
-        if not previous_hash_exists:
+        if not is_ok_status(r.get("status")):
+            observation_type = "missing"
+            aio_text_changed = None
+        elif not previous_hash_exists:
             observation_type = "baseline"
             aio_text_changed = False
         elif text_hash == prev_hash:
@@ -686,7 +735,7 @@ def build_run_summary(results: list[dict], run_at: datetime) -> str:
     n_rec_target = sum(1 for r in results if r.get("recommendation_status") not in (None, NOT_APPLICABLE, NO_AIO))
     n_recommended = sum(1 for r in results if r.get("tcd_recommended"))
     n_rec_unknown = sum(1 for r in results if r.get("recommendation_status") == UNDETERMINABLE)
-    n_error = sum(1 for r in results if r.get("status") == "FETCH_ERROR")
+    n_error = sum(1 for r in results if not is_ok_status(r.get("status")))
 
     def pct(n: int, d: int) -> str:
         return f"{n / d:.0%}" if d else "-"
@@ -699,7 +748,7 @@ def build_run_summary(results: list[dict], run_at: datetime) -> str:
         f"TCD recommended: {n_recommended} (undeterminable: {n_rec_unknown}/{n_rec_target} = {pct(n_rec_unknown, n_rec_target)})",
     ]
     if n_error:
-        lines.append(f"Errors: {n_error}")
+        lines.append(f"Errors (missing, not counted as absent): {n_error}")
     lines.append("CSV updated.")
     return "\n".join(lines)
 
@@ -718,6 +767,8 @@ def main() -> None:
     parser.add_argument("--looker-dir", default=DEFAULT_LOOKER_DIR)
     parser.add_argument("--date", default=None, help="観測日を上書き（テスト用、YYYY-MM-DD）")
     parser.add_argument("--log-file", default=DEFAULT_LOG_PATH, help="実行サマリーの追記先ログファイル")
+    parser.add_argument("--query", action="append", default=None,
+                        help="このクエリだけ取得する（複数指定可。設定ファイルに登録済みのものに限る）。他のクエリの既存観測は残す")
     args = parser.parse_args()
 
     load_env(args.env_file)
@@ -727,6 +778,13 @@ def main() -> None:
     if not queries:
         print(f"{args.config} にクエリが登録されていません。", file=sys.stderr)
         sys.exit(1)
+
+    if args.query:
+        unknown = [q for q in args.query if q not in queries]
+        if unknown:
+            print(f"設定ファイルに無いクエリ: {unknown}", file=sys.stderr)
+            sys.exit(1)
+        queries = [q for q in queries if q in args.query]
 
     serpapi_cfg = config.get("serpapi", {})
     rules = build_judgement_rules(config)
@@ -744,6 +802,8 @@ def main() -> None:
             print(f"取得中: 「{query}」...")
             results.append(fetch_aio_for_query(query, observed_at, serpapi_cfg, api_key, alias_lookup, rules))
 
+    fetched = results
+    results = merge_with_existing(results, Path(args.daily_json_dir) / f"{observed_at}.json")
     json_path = save_daily_json(results, Path(args.daily_json_dir), observed_at)
     print(f"日次JSON保存: {json_path}")
 
@@ -751,7 +811,7 @@ def main() -> None:
     print(f"Looker CSV更新: {aio_daily_csv}")
     print(f"Looker CSV更新: {aio_domains_csv}")
 
-    summary = build_run_summary(results, datetime.now())
+    summary = build_run_summary(fetched, datetime.now())
     print(summary)
     append_log(Path(args.log_file), summary)
 
