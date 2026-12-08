@@ -1143,6 +1143,17 @@ _CONTENT_STYLE = """
 """
 
 
+def _weekly_actions_html(wa: dict) -> str:
+    if wa["status"] != "entered":
+        return f'<p class="note">{escape(wa["message"])}</p>'
+    lis = []
+    for it in wa["items"]:
+        head = f"<strong>【{escape(it['kind'])}】</strong>" if it.get("kind") else ""
+        tail = "".join(f"（{escape(str(x))}）" for x in (it.get("owner"), it.get("note")) if x)
+        lis.append(f"<li>{head}{escape(it['text'])}{tail}</li>")
+    return "<ul>" + "".join(lis) + "</ul>"
+
+
 def render_html_content(vm: dict) -> str:
     header = vm["header"]
     periods = header["periods"]
@@ -1156,6 +1167,11 @@ def render_html_content(vm: dict) -> str:
 <div class="report-root">
 <h1>TCD週次SEO/AIOレポート（{escape(periods['title'])}）</h1>
 <p class="note">{escape(periods['header_note'])} ／ データ品質: {escape(header['data_quality_label'])} ／ 継続週数: {escape(str(header.get('weeks_available', '-')))}週</p>
+
+<section>
+  <h2>今週の実行・判断事項</h2>
+  {_weekly_actions_html(c["weekly_actions"])}
+</section>
 
 <section>
   <h2>① サイト全体のアクセス状況{escape(sec['site_usage'])}</h2>

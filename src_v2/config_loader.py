@@ -8,6 +8,7 @@ pages.yaml / queries.yaml / thresholds.yaml を読み込む唯一の入口。
 from __future__ import annotations
 
 from datetime import date
+import re
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +84,42 @@ def load_report_notes(path: Path | str = CONFIG_DIR / "report_notes.yaml") -> li
     if not path.exists():
         return []
     return (_load_yaml(path) or {}).get("notes") or []
+
+
+class WeeklyActionsConfigError(ValueError):
+    """weekly_actions.yaml の内容が不正（週の重複・4件以上・本文の欠落・kind の値）。"""
+
+
+WEEKLY_ACTIONS_MAX = 3
+WEEKLY_ACTION_KINDS = ("実行", "判断", "保留")
+
+
+def load_weekly_actions(path: Path | str = CONFIG_DIR / "weekly_actions.yaml") -> list[dict]:
+    """週次の実行・判断事項（人が記入）。ファイル不在時は空（＝全週「未入力」）。内容は検証だけして変えない。"""
+    path = Path(path)
+    if not path.exists():
+        return []
+    weeks = (_load_yaml(path) or {}).get("weeks") or []
+    seen: set[str] = set()
+    for w in weeks:
+        week_end = str(w.get("week_end") or "")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", week_end):
+            raise WeeklyActionsConfigError(f"week_end は YYYY-MM-DD の文字列で書く: {w.get('week_end')!r}")
+        if week_end in seen:
+            raise WeeklyActionsConfigError(f"同じ週が2回ある: {week_end}")
+        seen.add(week_end)
+        items = w.get("items")
+        if items is None or not isinstance(items, list):
+            raise WeeklyActionsConfigError(f"{week_end}: items を書く（該当なしの週は items: []）")
+        if len(items) > WEEKLY_ACTIONS_MAX:
+            raise WeeklyActionsConfigError(f"{week_end}: 最大{WEEKLY_ACTIONS_MAX}件（{len(items)}件ある）")
+        for it in items:
+            if not isinstance(it, dict) or not str(it.get("text") or "").strip():
+                raise WeeklyActionsConfigError(f"{week_end}: 各項目に text を書く")
+            if it.get("kind") is not None and it["kind"] not in WEEKLY_ACTION_KINDS:
+                raise WeeklyActionsConfigError(f"{week_end}: kind は {'／'.join(WEEKLY_ACTION_KINDS)} のいずれか: {it['kind']!r}")
+        w["week_end"] = week_end
+    return weeks
 
 
 class InquiriesConfigError(ValueError):
