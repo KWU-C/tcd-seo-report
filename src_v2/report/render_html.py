@@ -120,8 +120,12 @@ def _site_usage_v2_html(su: dict) -> str:
                      "-" if r["share_pct"] is None else f"{r['share_pct']:.1f}%",
                      "-" if r["engagement_rate"] is None else f"{r['engagement_rate']:.1f}%"] for r in ch["rows"]]
             tot = ch["total"]
-            crow.append(["<strong>合計（サイト全体）</strong>", f"{tot['current']:,}", f"{tot['comparison']:,}",
+            crow.append(["<strong>区分の合計</strong>", f"{tot['current']:,}", f"{tot['comparison']:,}",
                          _pct_html(tot["delta_pct"]), "100.0%", "-"])
+            st = ch.get("site_total")
+            if st:
+                crow.append(["（参考）GA4 サイト全体・区分なし", f"{st['current']:,}", f"{st['comparison']:,}",
+                             _pct_html(st["delta_pct"]), "-", "-"])
             html.append(_table_html(["流入元", "今週（セッション）", "前週（セッション）", "前週比", "構成比", "エンゲージメント率"], crow))
             notes = [su["channel_note"]]
             if ch.get("ai_services"):

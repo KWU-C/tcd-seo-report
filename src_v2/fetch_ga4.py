@@ -204,8 +204,18 @@ def fetch_channels(ga4_cfg: dict, cur: tuple[str, str], prv: tuple[str, str], cl
     raw: dict[str, dict[str, dict]] = {"current": {}, "comparison": {}}
     for keys, values in rows:
         raw[keys["dateRange"]][keys["sessionSourceMedium"]] = {"sessions": int(values[0]), "engaged_sessions": int(values[1])}
+    # サイト全体（区分なし）のセッション数。GA4 の件数は近似値で、区分ごとの行の合計とは一致しないことがあるため、別に取る
+    site_total = None
+    try:
+        tot_rows = _run(client, ga4_cfg["property_id"], [], ["sessions"],
+                        [("current", *cur), ("comparison", *prv)], _hostname_filter(ga4_cfg.get("hostnames")))
+        site_total = {"current": 0, "comparison": 0}
+        for keys, values in tot_rows:
+            site_total[keys["dateRange"]] = int(values[0])
+    except Exception:  # noqa: BLE001  取れなくても区分の表は出す（サイト全体の行を出さないだけ）
+        site_total = None
     return {"status": "ok", "error": None, "metric": METRIC_SESSIONS,
-            "rows": build_channel_rows(raw, ga4_cfg["channels"])}
+            "rows": build_channel_rows(raw, ga4_cfg["channels"]), "site_total": site_total}
 
 
 # ── 推移（直近 N 週） ───────────────────────────────────────────

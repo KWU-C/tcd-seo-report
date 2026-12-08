@@ -356,3 +356,28 @@ def test_summary_and_detail_are_separate_sections():
 def render_markdown_section(su):
     from src_v2.report.render_md import _site_usage_v2
     return _site_usage_v2(su)
+
+
+# ── 流入元の「区分の合計」と GA4 のサイト全体（2026-12-07）─────────────────
+
+
+def test_channel_total_is_labelled_as_sum_and_site_total_is_shown_separately():
+    b = _bundle()
+    b["ga4_access"]["channels"]["site_total"] = {"current": 3476, "comparison": 920}
+    s = build_access_summary(b, THRESHOLDS)
+    ch = s["channels"]
+    assert ch["total"]["current"] == 3462  # 区分の合計
+    assert ch["site_total"]["current"] == 3476  # GA4 の区分なしの値は別に持つ
+    su = view_model._build_access(s, [], "2026-11-13")
+    assert "一致する" not in su["channel_note"] and "一致しないことがある" in su["channel_note"]
+    from src_v2.report import render_html as rh, render_md as rm
+    md = rm._site_usage_v2(su)
+    assert "| 区分の合計 | 3,462 |" in md and "| （参考）GA4 サイト全体・区分なし | 3,476 |" in md
+    assert "合計（サイト全体）" not in md
+    html = rh._site_usage_v2_html(su)
+    assert "区分の合計" in html and "3,476" in html and "合計（サイト全体）" not in html
+
+
+def test_old_bundle_without_site_total_still_renders():
+    s = build_access_summary(_bundle(), THRESHOLDS)
+    assert s["channels"]["site_total"] is None

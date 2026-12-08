@@ -109,6 +109,10 @@ def _channels(channels: dict | None) -> dict | None:
     return {
         "status": "ok", "error": None, "metric": channels.get("metric", "sessions"), "rows": rows,
         "total": {"current": total_cur, "comparison": total_prv, "delta_pct": _pct(total_cur, total_prv)},
+        # GA4 のサイト全体（区分なし）の値。区分の合計とは別に表示する（古いデータには無い）
+        "site_total": (None if not channels.get("site_total") else {
+            "current": channels["site_total"]["current"], "comparison": channels["site_total"]["comparison"],
+            "delta_pct": _pct(channels["site_total"]["current"], channels["site_total"]["comparison"])}),
         "ai_services": sorted(ai_services.values(), key=lambda s: (-s["current"], s["service"])),
         "top_sources": top_sources,
     }

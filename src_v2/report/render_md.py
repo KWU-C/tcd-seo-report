@@ -87,7 +87,10 @@ def _site_usage_v2(su: dict) -> str:
                 eng = "-" if r["engagement_rate"] is None else f"{r['engagement_rate']:.1f}%"
                 out.append(f"| {r['label']} | {r['current']:,} | {r['comparison']:,} | {_pct_label(r['delta_pct'])} | {share} | {eng} |")
             tot = ch["total"]
-            out.append(f"| 合計（サイト全体） | {tot['current']:,} | {tot['comparison']:,} | {_pct_label(tot['delta_pct'])} | 100.0% | - |")
+            out.append(f"| 区分の合計 | {tot['current']:,} | {tot['comparison']:,} | {_pct_label(tot['delta_pct'])} | 100.0% | - |")
+            st = ch.get("site_total")
+            if st:
+                out.append(f"| （参考）GA4 サイト全体・区分なし | {st['current']:,} | {st['comparison']:,} | {_pct_label(st['delta_pct'])} | - | - |")
             out.append("")
             out.append(f"- {su['channel_note']}")
             if ch.get("ai_services"):
