@@ -18,6 +18,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from src_v2 import serp_cache
 from src_v2.schema import (
     ACQUISITION_STATUS_FAILED,
     ACQUISITION_STATUS_NOT_GENERATED,
@@ -95,6 +96,7 @@ def fetch_priority_queries(
     queries: list[str],
     serp_params: dict | None = None,
     raw_dir: Path | str = RAW_DIR,
+    cache_dir: Path | str | None = None,
 ) -> list[dict]:
     """重点クエリ群についてAIO観測を行い、data-contract.md 2.2のスキーマでraw保存する。
     戻り値はraw record（保存済みファイルと同一内容）のリスト。
@@ -140,6 +142,24 @@ def fetch_priority_queries(
         raw_response: dict | None
         error_message: str | None
 
+        cached = serp_cache.load(query, None, cache_dir) if cache_dir else None
+        if cached:
+            # 同じ日に日次定点が取得済み（本文がそろった応答）なら、それを使う（SerpAPIを呼ばない）
+            ai_overview = serp_cache.effective_overview(cached["search_result"], cached.get("ai_overview_result"))
+            record = {
+                "observed_at": observed_at,
+                "provider": PROVIDER,
+                "query": query,
+                "acquisition_status": ACQUISITION_STATUS_SUCCESS if ai_overview else ACQUISITION_STATUS_NOT_GENERATED,
+                "raw_response": {"search_result": cached["search_result"],
+                                 "ai_overview_result": cached.get("ai_overview_result")},
+                "error_message": None,
+                "shared_from": {"source": cached.get("source"), "fetched_at": cached.get("fetched_at")},
+            }
+            _save(record, raw_dir)
+            records.append(record)
+            continue
+
         try:
             search_result, ai_overview_result = _observe(GoogleSearch, params, api_key)
             previous_attempt = None
@@ -154,6 +174,8 @@ def fetch_priority_queries(
             ai_overview = (ai_overview_result or {}).get("ai_overview") or search_result.get("ai_overview")
             status = ACQUISITION_STATUS_SUCCESS if ai_overview else ACQUISITION_STATUS_NOT_GENERATED
             raw_response = {"search_result": search_result, "ai_overview_result": ai_overview_result}
+            if cache_dir:
+                serp_cache.save(query, search_result, ai_overview_result, "weekly", None, cache_dir)
             if previous_attempt:
                 raw_response["previous_attempt"] = previous_attempt
             error_message = None

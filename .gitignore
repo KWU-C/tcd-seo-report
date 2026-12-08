@@ -51,3 +51,6 @@ data/aio/backup/
 
 # 週次自動運用の実行状態（送信済み台帳・ロック）。端末ごとの状態のためコミット対象外
 state/
+
+# 日次定点と週次パイプラインで共有する同日の SerpAPI 応答（src_v2/serp_cache.py）
+data/aio/serp_cache/

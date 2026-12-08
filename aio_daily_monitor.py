@@ -509,12 +509,22 @@ def fetch_aio_for_query(
     api_key: str,
     alias_lookup: dict[str, str],
     rules: dict,
+    allow_followup: bool = False,
+    cache_dir: Path | str | None = None,
 ) -> dict:
-    """SerpAPI で1クエリ分の Google AI Overview を観測する。"""
-    from serpapi import GoogleSearch
+    """SerpAPI で1クエリ分の Google AI Overview を観測する。
+
+    allow_followup: AIO が page_token だけ（本文は別リクエスト）のとき、google_ai_overview で本文を追加取得する
+    （page_token は数分で失効するため、検索の直後に取る）。False のときは本文なしのまま記録し、判定不可になる。
+    cache_dir: 同じ日の応答を週次パイプラインと共有する（src_v2/serp_cache.py）。保存済みならSerpAPIを呼ばない。
+    """
+    from src_v2 import serp_cache
 
     result = _empty_result(query, observed_at, "OK_NO_AIO", None)
     result["aio_exists"] = False
+    result["aio_response_format"] = None   # inline（本文あり）／page_token_only（本文は追加取得が必要）／None（AIOなし・失敗）
+    result["aio_followup"] = None          # 追加取得：done／no_content／not_allowed／None（不要）
+    result["data_source"] = "serpapi"
 
     try:
         params = {
@@ -526,23 +536,38 @@ def fetch_aio_for_query(
             "location": serpapi_cfg.get("location", "Japan"),
             "api_key": api_key,
         }
-        res = GoogleSearch(params).get_dict()
-        ai_ov = res.get("ai_overview")
+        entry = serp_cache.load(query, observed_at, cache_dir) if cache_dir else None
+        if entry:
+            res, aio_res = entry["search_result"], entry.get("ai_overview_result")
+            result["data_source"] = f"shared_cache:{entry.get('source')}"
+        else:
+            from serpapi import GoogleSearch
+            res = GoogleSearch(params).get_dict()
+            aio_res = None
+            if serp_cache.is_page_token_only(res.get("ai_overview")) and allow_followup:
+                aio_res = GoogleSearch({
+                    "engine": "google_ai_overview",
+                    "page_token": res["ai_overview"]["page_token"],
+                    "api_key": api_key,
+                }).get_dict()
+            if cache_dir:
+                serp_cache.save(query, res, aio_res, "daily", observed_at, cache_dir)
 
-        # フォールバック: page_token がある場合は google_ai_overview エンジンで再取得
-        if not ai_ov and res.get("ai_overview_page_token"):
-            aio_res = GoogleSearch({
-                "engine": "google_ai_overview",
-                "page_token": res["ai_overview_page_token"],
-                "api_key": api_key,
-            }).get_dict()
-            ai_ov = aio_res.get("ai_overview")
+        first_ov = res.get("ai_overview")
+        if first_ov:
+            result["aio_response_format"] = "page_token_only" if serp_cache.is_page_token_only(first_ov) else "inline"
+        if result["aio_response_format"] == "page_token_only":
+            if aio_res is None:
+                result["aio_followup"] = "not_allowed"
+            else:
+                result["aio_followup"] = "done" if serp_cache.has_aio_content((aio_res or {}).get("ai_overview")) else "no_content"
+        ai_ov = serp_cache.effective_overview(res, aio_res)
 
         if ai_ov:
             result["aio_exists"] = True
             result["status"] = "OK_WITH_AIO"
-            # page_tokenのみ（本文が別リクエスト扱い）の応答は本文・引用元が空のまま残り、
-            # evaluate_observation で「判定不可」になる。追加取得はAPI消費が増えるため行わない。
+            # 追加取得しなかった（できなかった）page_tokenのみの応答は本文・引用元が空のまま残り、
+            # evaluate_observation で「判定不可」になる。
             result["aio_text"] = extract_aio_text(ai_ov)
             cited_urls, cited_domains, cited_titles, cited_sources = parse_references(ai_ov, alias_lookup)
             result["cited_urls"] = cited_urls
@@ -759,6 +784,21 @@ def append_log(log_path: Path, text: str) -> None:
         f.write(text + "\n\n")
 
 
+def plan_queries(queries: list[str], sched: dict, observed_at: str, explicit: bool = False) -> tuple[list[str], set[str], list[str]]:
+    """その日に取得する検索語・本文を追加取得してよい検索語・取得しない検索語を決める。
+
+    weekly_queries は weekly_day の日だけ取得する（--query で明示したときは曜日によらず取得）。
+    followup_on_weekly_day は weekly_day の日だけ追加取得を許す（--query で明示しても曜日の条件は変えない）。
+    """
+    day = str(sched.get("weekly_day", "mon")).lower()[:3]
+    is_weekly_day = date.fromisoformat(observed_at).strftime("%a").lower() == day
+    weekly_only = set(sched.get("weekly_queries") or [])
+    skipped = [] if (explicit or is_weekly_day) else [q for q in queries if q in weekly_only]
+    planned = [q for q in queries if q not in skipped]
+    followup = set(sched.get("followup_on_weekly_day") or []) if is_weekly_day else set()
+    return planned, followup & set(planned), skipped
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="TCD AIO 日次モニター")
     parser.add_argument("--config", default=DEFAULT_CONFIG_PATH, help="クエリ設定ファイル")
@@ -793,6 +833,16 @@ def main() -> None:
 
     observed_at = args.date or date.today().strftime("%Y-%m-%d")
 
+    # 取得の頻度（2026-12-08）：週1回だけ取得する検索語と、その日だけ本文を追加取得する検索語
+    sched = config.get("schedule") or {}
+    queries, followup_set, skipped = plan_queries(queries, sched, observed_at, explicit=bool(args.query))
+    if skipped:
+        print(f"週1回の検索語（{sched.get('weekly_day', 'mon')}曜に取得）のため本日は取得しない: {skipped}")
+    cache_dir = sched.get("shared_cache_dir")
+    if cache_dir:
+        from src_v2 import serp_cache
+        serp_cache.prune(int(sched.get("shared_cache_keep_days", 7)), cache_dir)
+
     if not api_key:
         print("SERPAPI_API_KEY が未設定です。.env を確認してください。", file=sys.stderr)
         results = [_empty_result(q, observed_at, "API_KEY_MISSING", "SERPAPI_API_KEY 未設定") for q in queries]
@@ -800,7 +850,9 @@ def main() -> None:
         results = []
         for query in queries:
             print(f"取得中: 「{query}」...")
-            results.append(fetch_aio_for_query(query, observed_at, serpapi_cfg, api_key, alias_lookup, rules))
+            results.append(fetch_aio_for_query(query, observed_at, serpapi_cfg, api_key, alias_lookup, rules,
+                                               allow_followup=query in followup_set,
+                                               cache_dir=cache_dir))
 
     fetched = results
     results = merge_with_existing(results, Path(args.daily_json_dir) / f"{observed_at}.json")

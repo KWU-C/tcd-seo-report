@@ -25,6 +25,7 @@ try:
 except ImportError:
     pass
 
+from src_v2 import serp_cache
 from src_v2 import config_loader, fetch_aio, fetch_ga4, fetch_gsc, fetch_initiatives, fetch_inquiries, normalize, validate
 from googleapiclient.errors import HttpError
 
@@ -194,7 +195,7 @@ def run(credentials_file: str = "credentials.json", output_root: Path | str = PR
 
     print("AIO観測データ取得中...")
     period["aio_observed_at"] = datetime.now(JST).strftime("%Y-%m-%dT%H:%M:%S+09:00")
-    aio_records = fetch_aio.fetch_priority_queries(priority_queries)
+    aio_records = fetch_aio.fetch_priority_queries(priority_queries, cache_dir=serp_cache.CACHE_DIR)
 
     # GA4の集計対象ホスト名を期間情報に記録する（前週の速報値と比べるとき、条件が同じかを確かめるため）
     period["ga4_hostnames"] = list(pipeline_cfg["ga4"].get("hostnames") or [])

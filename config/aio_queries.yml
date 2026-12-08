@@ -21,6 +21,24 @@ queries:
 # ──────────────────────────────────────────
 # SerpAPI 検索パラメータ
 # ──────────────────────────────────────────
+# 取得の頻度（2026-12-08。SerpAPI 無料枠 月250回の中で観測を完結させる）
+# - weekly_queries：weekly_day の日だけ取得する（他の日は取得しない。欠測ではなく未実施）
+# - followup_on_weekly_day：weekly_day の日だけ、AIO が page_token のみ（本文は別リクエスト）なら本文を追加取得する
+#   （東京・大阪の「ブランディング 会社」は週次パイプラインと同じ検索語で、週次はこの結果を共有して使う）
+# - shared_cache_dir：同じ日の応答を週次パイプラインと共有する（Git 管理外。keep_days より古いものは消す）
+schedule:
+  weekly_day: "mon"
+  weekly_queries:
+    - "インナーブランディング 会社 東京"
+    - "インナーブランディング 会社 大阪"
+  followup_on_weekly_day:
+    - "ブランディング 会社 東京"
+    - "ブランディング 会社 大阪"
+    - "インナーブランディング 会社 東京"
+    - "インナーブランディング 会社 大阪"
+  shared_cache_dir: "data/aio/serp_cache"
+  shared_cache_keep_days: 7
+
 serpapi:
   engine: "google"
   google_domain: "google.co.jp"
